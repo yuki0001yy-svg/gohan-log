@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#10B981">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>ごはんログ</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%2310B981'/%3E%3Ctext x='90' y='130' font-size='110' text-anchor='middle'%3E%F0%9F%8D%99%3C/text%3E%3C/svg%3E">
+
+  <!-- CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/dexie/dist/dexie.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- カスタムCSS（Tailwindの後に読み込み） -->
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+  <!-- ===== メインコンテナ ===== -->
+  <div id="app" class="max-w-lg mx-auto px-4 pt-3 pb-4">
+
+    <!-- ================================================
+         タブ1: ホーム／記録
+    ================================================= -->
+    <section id="tab-home" class="tab-content active">
+
+      <!-- 日付ナビゲーション -->
+      <div class="flex items-center justify-between mb-3">
+        <button id="date-prev" class="p-2 rounded-lg hover:bg-gray-100 text-gray-500 text-xl">&lsaquo;</button>
+        <h2 id="date-display" class="text-lg font-bold text-gray-700"></h2>
+        <button id="date-next" class="p-2 rounded-lg hover:bg-gray-100 text-gray-500 text-xl">&rsaquo;</button>
+      </div>
+
+      <!-- 今日のサマリーカード -->
+      <div id="daily-summary" class="bg-white rounded-xl shadow-sm p-4 mb-4">
+        <div class="flex items-end justify-between mb-2">
+          <div>
+            <p class="text-xs text-gray-400">摂取 / 目標</p>
+            <p class="text-2xl font-bold">
+              <span id="total-cal" class="text-gray-800">0</span>
+              <span class="text-gray-400 text-base font-normal">/ <span id="target-cal">1800</span> kcal</span>
+            </p>
+          </div>
+          <p id="remaining-cal" class="text-sm text-gray-500 mb-1"></p>
+        </div>
+        <div class="progress-bar mb-3">
+          <div id="cal-progress" class="progress-fill" style="width: 0%"></div>
+        </div>
+        <div class="flex justify-around text-center">
+          <div>
+            <div class="pfc-mini justify-center mb-1"><span class="pfc-dot protein"></span><span>P</span></div>
+            <p class="text-sm font-semibold" id="total-protein">0g</p>
+          </div>
+          <div>
+            <div class="pfc-mini justify-center mb-1"><span class="pfc-dot fat"></span><span>F</span></div>
+            <p class="text-sm font-semibold" id="total-fat">0g</p>
+          </div>
+          <div>
+            <div class="pfc-mini justify-center mb-1"><span class="pfc-dot carbs"></span><span>C</span></div>
+            <p class="text-sm font-semibold" id="total-carbs">0g</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 食事枠カード -->
+      <div id="meal-slots" class="space-y-3 mb-4">
+        <!-- app.jsで動的生成 -->
+      </div>
+
+      <!-- 体重・体脂肪入力 -->
+      <div class="bg-white rounded-xl shadow-sm p-4">
+        <h3 class="font-bold text-gray-700 mb-3">体重・体脂肪</h3>
+        <div class="flex gap-3 mb-3">
+          <div class="flex-1">
+            <label class="text-xs text-gray-400">体重 (kg)</label>
+            <input type="number" id="weight-input" step="0.1" min="20" max="300"
+                   class="w-full border rounded-lg px-3 py-2 text-lg font-semibold focus:border-emerald-500 focus:outline-none"
+                   placeholder="--.-">
+          </div>
+          <div class="flex-1">
+            <label class="text-xs text-gray-400">体脂肪率 (%)</label>
+            <input type="number" id="bodyfat-input" step="0.1" min="1" max="60"
+                   class="w-full border rounded-lg px-3 py-2 text-lg font-semibold focus:border-emerald-500 focus:outline-none"
+                   placeholder="--.-">
+          </div>
+        </div>
+        <button id="save-body-btn"
+                class="w-full bg-emerald-500 text-white font-bold py-3 rounded-lg hover:bg-emerald-600 transition">
+          記録する
+        </button>
+      </div>
+    </section>
+
+    <!-- ================================================
+         タブ2: ダッシュボード
+    ================================================= -->
+    <section id="tab-dashboard" class="tab-content">
+
+      <!-- PFC比較グラフ -->
+      <div class="bg-white rounded-xl shadow-sm p-4 mb-4">
+        <h3 class="font-bold text-gray-700 mb-3">PFC バランス（今日）</h3>
+        <div class="chart-container">
+          <canvas id="pfc-chart"></canvas>
+        </div>
+      </div>
+
+      <!-- 体重推移グラフ -->
+      <div class="bg-white rounded-xl shadow-sm p-4 mb-4">
+        <h3 class="font-bold text-gray-700 mb-2">体重推移</h3>
+        <div class="flex gap-2 mb-3">
+          <button class="period-btn active" data-period="7">7日</button>
+          <button class="period-btn" data-period="30">30日</button>
+          <button class="period-btn" data-period="90">90日</button>
+        </div>
+        <div class="chart-container">
+          <canvas id="weight-chart"></canvas>
+        </div>
+      </div>
+
+      <!-- AIアドバイス -->
+      <div class="bg-white rounded-xl shadow-sm p-4">
+        <h3 class="font-bold text-gray-700 mb-3">AIアドバイス</h3>
+        <div id="advice-area">
+          <button id="get-advice-btn"
+                  class="w-full bg-emerald-500 text-white font-bold py-3 rounded-lg hover:bg-emerald-600 transition">
+            今日のアドバイスをもらう
+          </button>
+        </div>
+        <div id="advice-display" class="mt-3 hidden">
+          <div class="advice-bubble">
+            <p class="text-sm font-semibold text-emerald-700 mb-1">厳格トレーナー</p>
+            <p id="advice-text" class="text-sm text-gray-700"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================
+         タブ3: 設定
+    ================================================= -->
+    <section id="tab-settings" class="tab-content">
+
+      <!-- 接続設定 -->
+      <div class="bg-white rounded-xl shadow-sm p-4 mb-4">
+        <h3 class="font-bold text-gray-700 mb-3">接続設定</h3>
+        <label class="text-xs text-gray-400">GAS Web App URL</label>
+        <input type="url" id="gas-url-input"
+               class="w-full border rounded-lg px-3 py-2 text-sm mb-2 focus:border-emerald-500 focus:outline-none"
+               placeholder="https://script.google.com/macros/s/...">
+        <button id="save-gas-url-btn"
+                class="w-full bg-emerald-500 text-white font-bold py-3 rounded-lg hover:bg-emerald-600 transition">
+          URL を保存
+        </button>
+        <p id="gas-url-status" class="text-xs text-gray-400 mt-1"></p>
+      </div>
+
+      <!-- ユーザー情報・目標設定 -->
+      <div class="bg-white rounded-xl shadow-sm p-4 mb-4">
+        <h3 class="font-bold text-gray-700 mb-3">ユーザー情報</h3>
+        <div class="grid grid-cols-2 gap-3 mb-3">
+          <div>
+            <label class="text-xs text-gray-400">性別</label>
+            <select id="setting-gender"
+                    class="w-full border rounded-lg px-3 py-2 focus:border-emerald-500 focus:outline-none">
+              <option value="female" selected>女性</option>
+              <option value="male">男性</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs text-gray-400">年齢</label>
+            <input type="number" id="setting-age" min="10" max="120"
+                   class="w-full border rounded-lg px-3 py-2 focus:border-emerald-500 focus:outline-none" placeholder="30">
+          </div>
+          <div>
+            <label class="text-xs text-gray-400">身長 (cm)</label>
+            <input type="number" id="setting-height" step="0.1" min="100" max="250"
+                   class="w-full border rounded-lg px-3 py-2 focus:border-emerald-500 focus:outline-none" placeholder="160">
+          </div>
+          <div>
+            <label class="text-xs text-gray-400">現在の体重 (kg)</label>
+            <input type="number" id="setting-weight" step="0.1" min="20" max="300"
+                   class="w-full border rounded-lg px-3 py-2 focus:border-emerald-500 focus:outline-none" placeholder="60">
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="text-xs text-gray-400">活動量レベル</label>
+          <select id="setting-activity"
+                  class="w-full border rounded-lg px-3 py-2 focus:border-emerald-500 focus:outline-none">
+            <option value="sedentary">低い（デスクワーク中心、運動なし）</option>
+            <option value="light">やや低い（軽い運動 週1〜3日）</option>
+            <option value="moderate" selected>普通（中程度の運動 週3〜5日）</option>
+            <option value="active">高い（激しい運動 週6〜7日）</option>
+            <option value="veryActive">非常に高い（非常に激しい運動＋肉体労働）</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-3 mb-3">
+          <div>
+            <label class="text-xs text-gray-400">目標体重 (kg)</label>
+            <input type="number" id="setting-goal-weight" step="0.1" min="20" max="300"
+                   class="w-full border rounded-lg px-3 py-2 focus:border-emerald-500 focus:outline-none" placeholder="55">
+          </div>
+          <div>
+            <label class="text-xs text-gray-400">目標期間（月数）</label>
+            <input type="number" id="setting-goal-months" min="1" max="36"
+                   class="w-full border rounded-lg px-3 py-2 focus:border-emerald-500 focus:outline-none" placeholder="6">
+          </div>
+        </div>
+
+        <!-- 算出結果プレビュー -->
+        <div id="bmr-preview" class="bg-gray-50 rounded-lg p-3 mb-3 text-sm hidden">
+          <p class="text-gray-500">基礎代謝: <span id="preview-bmr" class="font-bold text-gray-700">--</span> kcal</p>
+          <p class="text-gray-500">消費カロリー (TDEE): <span id="preview-tdee" class="font-bold text-gray-700">--</span> kcal</p>
+          <p class="text-emerald-600 font-bold mt-1">推奨摂取カロリー: <span id="preview-target" class="text-lg">--</span> kcal/日</p>
+          <div class="flex gap-4 mt-1 text-xs text-gray-500">
+            <span>P: <span id="preview-p">--</span>g</span>
+            <span>F: <span id="preview-f">--</span>g</span>
+            <span>C: <span id="preview-c">--</span>g</span>
+          </div>
+        </div>
+
+        <button id="save-profile-btn"
+                class="w-full bg-emerald-500 text-white font-bold py-3 rounded-lg hover:bg-emerald-600 transition">
+          保存
+        </button>
+      </div>
+
+      <!-- データ管理 -->
+      <div class="bg-white rounded-xl shadow-sm p-4 mb-4">
+        <h3 class="font-bold text-gray-700 mb-3">データ管理</h3>
+        <div class="space-y-2">
+          <button id="export-btn"
+                  class="w-full border border-emerald-500 text-emerald-600 font-bold py-3 rounded-lg hover:bg-emerald-50 transition">
+            データをJSONでエクスポート
+          </button>
+          <button id="import-btn"
+                  class="w-full border border-gray-300 text-gray-600 font-bold py-3 rounded-lg hover:bg-gray-50 transition">
+            JSONからインポート
+          </button>
+          <input type="file" id="import-file" accept=".json" class="hidden">
+        </div>
+      </div>
+
+      <!-- 操作ログ -->
+      <div class="bg-white rounded-xl shadow-sm p-4 mb-4">
+        <h3 class="font-bold text-gray-700 mb-3">操作ログ</h3>
+        <div class="space-y-2">
+          <div class="flex gap-2">
+            <button id="log-show-btn"
+                    class="flex-1 border border-gray-300 text-gray-600 font-bold py-2 rounded-lg hover:bg-gray-50 transition text-sm">
+              ログを表示
+            </button>
+            <button id="log-copy-btn"
+                    class="flex-1 border border-emerald-500 text-emerald-600 font-bold py-2 rounded-lg hover:bg-emerald-50 transition text-sm">
+              ログをコピー
+            </button>
+            <button id="log-clear-btn"
+                    class="flex-1 border border-red-300 text-red-500 font-bold py-2 rounded-lg hover:bg-red-50 transition text-sm">
+              クリア
+            </button>
+          </div>
+          <textarea id="log-textarea" class="hidden w-full h-48 border rounded-lg px-3 py-2 text-xs font-mono text-gray-600 bg-gray-50 focus:outline-none" readonly></textarea>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ===== Bottom Navigation ===== -->
+  <nav id="bottom-nav" class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200">
+    <div class="flex justify-around max-w-lg mx-auto">
+      <button class="nav-btn active" data-tab="home">
+        <span class="nav-icon">&#x1F371;</span>
+        <span>記録</span>
+      </button>
+      <button class="nav-btn" data-tab="dashboard">
+        <span class="nav-icon">&#x1F4CA;</span>
+        <span>分析</span>
+      </button>
+      <button class="nav-btn" data-tab="settings">
+        <span class="nav-icon">&#x2699;&#xFE0F;</span>
+        <span>設定</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ===== トースト通知 ===== -->
+  <div id="toast"></div>
+
+  <!-- ===== スピナー ===== -->
+  <div id="spinner-overlay" class="hidden">
+    <div class="spinner"></div>
+    <p class="spinner-text" id="spinner-text"></p>
+  </div>
+
+  <!-- ===== Tailwind JIT対策: 動的HTMLで使うクラスの参照 ===== -->
+  <div class="tw-ref">
+    <span class="bg-red-50 text-red-600 bg-yellow-50 text-yellow-700 bg-emerald-50 text-emerald-600
+                 border-red-200 border-yellow-200 border-emerald-200
+                 bg-blue-50 text-blue-600 bg-gray-100 text-gray-500
+                 font-semibold text-xs text-sm text-lg text-xl text-2xl
+                 px-2 px-3 py-1 py-2 gap-1 gap-2 gap-3
+                 rounded-md rounded-lg rounded-full
+                 flex items-center justify-between justify-center
+                 w-full grid grid-cols-2 grid-cols-4
+                 mb-1 mb-2 mb-3 mt-1 mt-2
+                 border border-gray-200 border-emerald-500
+                 hover:bg-gray-100 hover:bg-red-50
+                 transition cursor-pointer
+                 line-through opacity-50"></span>
+  </div>
+
+  <!-- ===== app.js ===== -->
+  <script src="app.js"></script>
+</body>
+</html>
